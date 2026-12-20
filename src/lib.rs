@@ -64,8 +64,7 @@ const COMMAND_NAMES: [&str; 2] = ["sweeperboom", "sweeper"];
 /// 按玩家语言渲染。它在客户端的补全提示里对玩家可见，所以两种语言并列写在同一行。
 const COMMAND_DESCRIPTION: &str = "在聊天栏里玩 SweeperBoom 小游戏 · Play SweeperBoom in chat";
 /// 插件描述，同样在 `on_load` 时注册，无法按玩家语言渲染。
-const PLUGIN_DESCRIPTION: &str =
-    "在聊天栏里用命令对话玩 SweeperBoom 小游戏（含全服排行榜）· Command-driven SweeperBoom in chat, with a server-wide leaderboard";
+const PLUGIN_DESCRIPTION: &str = "在聊天栏里用命令对话玩 SweeperBoom 小游戏（含全服排行榜）· Command-driven SweeperBoom in chat, with a server-wide leaderboard";
 /// 排行榜最多展示多少名。
 const TOP_N: usize = 10;
 /// 排行榜文件名（位于插件数据目录内）。
@@ -709,7 +708,8 @@ fn sort_profiles(list: &mut [Profile]) {
             .cmp(&a.wins)
             .then(time_key(a.best_of(Difficulty::Hard)).cmp(&time_key(b.best_of(Difficulty::Hard))))
             .then(
-                time_key(a.best_of(Difficulty::Medium)).cmp(&time_key(b.best_of(Difficulty::Medium))),
+                time_key(a.best_of(Difficulty::Medium))
+                    .cmp(&time_key(b.best_of(Difficulty::Medium))),
             )
             .then(time_key(a.best_of(Difficulty::Easy)).cmp(&time_key(b.best_of(Difficulty::Easy))))
             .then(a.name.cmp(&b.name))
@@ -1629,10 +1629,7 @@ fn profiles() -> MutexGuard<'static, Vec<Profile>> {
 }
 
 fn data_file() -> Option<String> {
-    DATA_FILE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    DATA_FILE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn index_of(list: &[Entry], owner: &str) -> Option<usize> {
@@ -1767,14 +1764,14 @@ fn sender_lang(sender: &CommandSender) -> Lang {
 ///
 /// 这是宿主调用（读发送者位置、生成实体），因此只在 `GAMES` 锁释放之后、
 /// 且只在真的踩雷时执行。
-fn ignite_tnt(sender: &CommandSender) -> bool {
+async fn ignite_tnt(sender: &CommandSender) -> bool {
     let (Some(position), Some(world)) = (sender.position(), sender.world()) else {
         // 玩家发送者一定同时有位置与世界；拿不到就安静跳过，不去猜一个位置。
         return false;
     };
     // `minecraft:tnt` 这个实体就是引燃状态的 TNT，自带默认引信。
     // 生成后不再需要句柄，直接让它被丢弃。
-    drop(world.spawn_entity(EntityType::Tnt, position));
+    let _ = world.spawn_entity(EntityType::Tnt, position).await;
     true
 }
 
@@ -2038,7 +2035,8 @@ fn board_message(
 
     for y in 0..game.board.height {
         root = root.add_child(TextComponent::text("\n"));
-        let mut row = TextComponent::text(&format!("{:02} ", y + 1)).color_named(NamedColor::DarkGray);
+        let mut row =
+            TextComponent::text(&format!("{:02} ", y + 1)).color_named(NamedColor::DarkGray);
         for x in 0..game.board.width {
             row = row.add_child(cell_component(lang, game, y * game.board.width + x));
         }
@@ -2056,12 +2054,7 @@ fn board_message(
 }
 
 /// 带名次信息的雷区（渲染时实时查询榜单）。
-fn board_with(
-    lang: Lang,
-    game: &Game,
-    owner: &str,
-    note: Option<TextComponent>,
-) -> TextComponent {
+fn board_with(lang: Lang, game: &Game, owner: &str, note: Option<TextComponent>) -> TextComponent {
     board_message(lang, game, rank_of(owner), note)
 }
 
@@ -2325,7 +2318,7 @@ enum Action {
 struct Executor(Action);
 
 impl CommandHandler for Executor {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -2335,7 +2328,7 @@ impl CommandHandler for Executor {
             Action::Cell(slot) => Action::CellAt(*slot, read_cell(&args)),
             other => other.clone(),
         };
-        play(&sender, action);
+        play(&sender, action).await;
         Ok(1)
     }
 }
@@ -2412,9 +2405,7 @@ fn step_note(
             if let Some(result) = result {
                 if result.new_best {
                     line = line.add_child(TextComponent::text("\n"));
-                    line = line.add_child(good(
-                        &s.step_new_best(s.diff_label(game.difficulty)),
-                    ));
+                    line = line.add_child(good(&s.step_new_best(s.diff_label(game.difficulty))));
                 }
                 if let Some(rank) = result.rank {
                     line = line.add_child(TextComponent::text("\n"));
@@ -2441,7 +2432,7 @@ fn step_note(
 }
 
 /// 统一的入口：先取出需要的数据（避免持有锁时调用宿主 API），再渲染并回复玩家。
-fn play(sender: &CommandSender, action: Action) {
+async fn play(sender: &CommandSender, action: Action) {
     let lang = sender_lang(sender);
 
     if !sender.is_player() {
@@ -2487,12 +2478,8 @@ fn play(sender: &CommandSender, action: Action) {
                 Some(old) => {
                     let result = finish_game(&owner, &old);
                     let (width, height, mines) = difficulty.size();
-                    let mut line = good(&s.start_abandoned(
-                        s.diff_label(difficulty),
-                        width,
-                        height,
-                        mines,
-                    ));
+                    let mut line =
+                        good(&s.start_abandoned(s.diff_label(difficulty), width, height, mines));
                     if let Some(rank) = result.rank {
                         line = line.add_child(TextComponent::text("\n"));
                         line = line.add_child(dim(&s.step_rank_short(rank, result.total)));
@@ -2544,10 +2531,8 @@ fn play(sender: &CommandSender, action: Action) {
                     } else {
                         game.elapsed
                     };
-                    let mut line = dim(&s.stop_summary(
-                        game.revealed_total,
-                        &s.format_seconds(elapsed),
-                    ));
+                    let mut line =
+                        dim(&s.stop_summary(game.revealed_total, &s.format_seconds(elapsed)));
                     if game.moves > 0 && !game.recorded {
                         let result = finish_game(&owner, &game);
                         if let Some(rank) = result.rank {
@@ -2600,11 +2585,7 @@ fn play(sender: &CommandSender, action: Action) {
             match outcome {
                 CellOutcome::NoGame => no_game_message(lang),
                 CellOutcome::BadCell(game, note) => board_with(lang, &game, &owner, Some(note)),
-                CellOutcome::Stepped {
-                    game,
-                    step,
-                    record,
-                } => {
+                CellOutcome::Stepped { game, step, record } => {
                     let result = if record {
                         Some(finish_game(&owner, &game))
                     } else {
@@ -2612,7 +2593,7 @@ fn play(sender: &CommandSender, action: Action) {
                     };
                     // 踩雷就把玩家脚下的 TNT 点着。这里是宿主调用，此时
                     // `GAMES` 锁已经释放，符合「持锁期间不碰宿主」的约定。
-                    let tnt = matches!(step, Step::HitMine) && ignite_tnt(sender);
+                    let tnt = matches!(step, Step::HitMine) && ignite_tnt(sender).await;
                     let note = step_note(lang, step, &game, result.as_ref(), tnt);
                     board_with(lang, &game, &owner, Some(note))
                 }
@@ -2691,7 +2672,7 @@ impl Plugin for Sweeperboom {
         }
     }
 
-    fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         context.register_permission(&Permission {
             node: PERM_NODE.to_string(),
             description: "允许玩家游玩扫雷小游戏".to_string(),
@@ -2718,8 +2699,8 @@ impl Plugin for Sweeperboom {
 
         // 开始 / 重开：裸命令默认中等，另接 easy|medium|hard。
         for alias in ["start", "new", "restart", "reset"] {
-            let mut node = CommandNode::literal(alias)
-                .execute(Executor(Action::Start(Difficulty::Medium)));
+            let mut node =
+                CommandNode::literal(alias).execute(Executor(Action::Start(Difficulty::Medium)));
             for difficulty in Difficulty::all() {
                 node = node.then(
                     CommandNode::literal(difficulty.key())
@@ -2744,11 +2725,8 @@ impl Plugin for Sweeperboom {
         for (alias, slot) in cell_nodes {
             command = command.then(
                 CommandNode::literal(alias).then(
-                    CommandNode::argument(
-                        CELL_ARG,
-                        &ArgumentType::String(StringType::SingleWord),
-                    )
-                    .execute(Executor(Action::Cell(slot))),
+                    CommandNode::argument(CELL_ARG, &ArgumentType::String(StringType::SingleWord))
+                        .execute(Executor(Action::Cell(slot))),
                 ),
             );
         }
@@ -2781,13 +2759,15 @@ impl Plugin for Sweeperboom {
             command = command.then(CommandNode::literal(alias).execute(Executor(Action::Help)));
         }
 
-        context.register_command(command, PERM_NODE);
+        context
+            .register_command(command, PERM_NODE.to_string())
+            .await;
 
         tracing::info!("sweeperboom 已加载：使用 /sweeperboom start 开始一局扫雷");
         Ok(())
     }
 
-    fn on_unload(&self, _context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_unload(&self, _context: Context) -> pumpkin_plugin_api::Result<()> {
         save_profiles();
         games().clear();
         tracing::info!("sweeperboom 已卸载，排行榜已保存");

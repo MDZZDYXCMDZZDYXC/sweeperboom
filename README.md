@@ -12,10 +12,10 @@ Structurally this is a sibling of the [`two048`](../two048) plugin next to it: s
 same rendering approach, same persistence scheme, same permission model.
 
 Built against the official Pumpkin plugin development guide
-(`https://docs.pumpkinmc.org/plugin-dev/rust`) and compiled to a `wasm32-wasip2` component.
+(`https://docs.pumpkinmc.org/plugin-dev/rust`) and compiled to a `wasm32-wasip3` component.
 
 - Package: `sweeperboom` v0.1.0 (Rust edition 2024)
-- Artifact: `target/wasm32-wasip2/release/sweeperboom.wasm`
+- Artifact: `target/wasm32-wasip3/release/sweeperboom.wasm`
 - Dependencies: `pumpkin-plugin-api`, `tracing`
 
 ## Features
@@ -89,10 +89,10 @@ Chinese.
 
 - A Pumpkin server whose plugin API matches the pinned crate version
   (`pumpkin-plugin-api = { version = "0.2.2+26.3-26.60", git = "https://github.com/Pumpkin-MC/Pumpkin", rev = "c48fa2510c7f22aa146d1e6c9caf062800099fdd" }`).
-- To build from source: a Rust toolchain with the `wasm32-wasip2` target installed.
+- To build from source: a Rust toolchain with the `wasm32-wasip3` target installed.
 
 ```sh
-rustup target add wasm32-wasip2
+rustup target add wasm32-wasip3
 ```
 
 ## Installation
@@ -101,14 +101,14 @@ rustup target add wasm32-wasip2
 cargo build --release
 ```
 
-`.cargo/config.toml` already pins `wasm32-wasip2` as the default build target, so a plain
+`.cargo/config.toml` already pins `wasm32-wasip3` as the default build target, so a plain
 `cargo build --release` produces the plugin. The `[profile.release]` block enables LTO, which
 shrinks the wasm binary considerably.
 
 Then copy the artifact into your server's plugin directory and restart:
 
 ```sh
-cp target/wasm32-wasip2/release/sweeperboom.wasm /path/to/server/plugins/
+cp target/wasm32-wasip3/release/sweeperboom.wasm /path/to/server/plugins/
 ```
 
 In game, run `/sweeperboom start`. Your first board is pushed straight into chat.
@@ -303,7 +303,7 @@ The whole plugin is a single file, organised into labelled sections:
   host call; this layout keeps that invariant easy to audit.
 - There is no `rand` dependency. Randomness comes from a `splitmix64` generator whose seed mixes
   a host-provided random UUID with the wall clock, which avoids relying on a `getrandom` backend
-  under `wasm32-wasip2`.
+  under `wasm32-wasip3`.
 - The board is a single text component with newline children. Every cell renders as **one glyph
   plus one space**, and the glyph set is restricted to `#`, `F`, `-`, `*`, `X` and `0`–`8`.
   Minecraft's default font is proportional, so mixing wide and narrow glyphs (or padding with
@@ -323,7 +323,7 @@ The whole plugin is a single file, organised into labelled sections:
 ## Testing
 
 `cargo test` is not usable for this crate: `crate-type` is `cdylib` and `.cargo/config.toml` pins
-the `wasm32-wasip2` target, so no test binary can run on the host.
+the `wasm32-wasip3` target, so no test binary can run on the host.
 
 Instead, `tools/logic_harness.py` extracts the section of `src/lib.rs` delimited by the
 `PURE-LOGIC-BEGIN` / `PURE-LOGIC-END` markers (the part with no `pumpkin_plugin_api` dependency),
